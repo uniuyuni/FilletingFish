@@ -4,8 +4,8 @@ public class MainActivity extends Activity {
  LinearLayout root,rows; ScrollView scroll; String tab="new",selected; boolean configuring, touching, dirty; int generation;
  final ArrayDeque<String[]> undo=new ArrayDeque<>();
  final Handler handler=new Handler(Looper.getMainLooper());
- final SharedPreferences.OnSharedPreferenceChangeListener observer=(p,k)->{dirty=true;handler.removeCallbacks(refresh);handler.postDelayed(refresh,150);};
  final Runnable refresh=()->{if(!touching&&!configuring&&dirty){dirty=false;render();}};
+ final SharedPreferences.OnSharedPreferenceChangeListener observer=(p,k)->{dirty=true;handler.removeCallbacks(refresh);handler.postDelayed(refresh,150);};
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  public void onCreate(Bundle b){super.onCreate(b);selected=getIntent().getStringExtra("id");if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);}
  protected void onResume(){super.onResume();Store.prefs(this).registerOnSharedPreferenceChangeListener(observer);render();}
