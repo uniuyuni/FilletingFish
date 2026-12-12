@@ -1,6 +1,7 @@
 package com.respoi.app;
 import android.app.*;import android.content.*;import android.os.*;import android.service.notification.*;import android.net.Uri;
 public class InboxListener extends NotificationListenerService {
+ public void onListenerConnected(){super.onListenerConnected();StatusBarNotification[] active=getActiveNotifications();if(active!=null)for(StatusBarNotification s:active)onNotificationPosted(s);}
  public void onNotificationPosted(StatusBarNotification s){
  if(s.getPackageName().equals(getPackageName()))return;
  Notification n=s.getNotification();if((n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
@@ -9,12 +10,7 @@ public class InboxListener extends NotificationListenerService {
  Bundle e=n.extras;String title=String.valueOf(e.getCharSequence(Notification.EXTRA_TITLE,pkg)),body=String.valueOf(e.getCharSequence(Notification.EXTRA_BIG_TEXT,e.getCharSequence(Notification.EXTRA_TEXT,"")));
  String id=s.getKey()+"|"+s.getPostTime()+"|"+title.hashCode()+"|"+body.hashCode();
  Store.prune(this);if(!Store.add(this,id,title,body,pkg,ch))return;
- boolean safe=s.isClearable()&&(n.flags&(Notification.FLAG_ONGOING_EVENT|Notification.FLAG_FOREGROUND_SERVICE|Notification.FLAG_NO_CLEAR))==0&&!Notification.CATEGORY_CALL.equals(n.category)&&!Notification.CATEGORY_ALARM.equals(n.category)&&!Notification.CATEGORY_TRANSPORT.equals(n.category)&&!Notification.CATEGORY_NAVIGATION.equals(n.category)&&!pkg.equals("android")&&!pkg.equals("com.android.systemui")&&!pkg.equals("com.android.phone")&&n.fullScreenIntent==null;
- if("record".equals(mode)||!safe)return;
- if("save".equals(mode)){if(Store.decide(this,id,"saved"))cancelNotification(s.getKey());return;}
- if("quiet".equals(mode)){cancelNotification(s.getKey());return;}
- if("compact".equals(mode)){if(compact(this))cancelNotification(s.getKey());return;}
- if("replace".equals(mode)&&show(this,id))cancelNotification(s.getKey());
+ // Safety gate: capture only until cancellation reconciliation is implemented.
  }
  static PendingIntent action(Context c,String id,String state){Intent i=new Intent(c,Decision.class).setData(Uri.parse("respoi://decision/"+state+"/"+Uri.encode(id))).putExtra("id",id).putExtra("state",state);return PendingIntent.getBroadcast(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
  static PendingIntent open(Context c,String id){Intent i=new Intent(c,MainActivity.class).setData(Uri.parse("respoi://open/"+Uri.encode(id))).putExtra("id",id);return PendingIntent.getActivity(c,0,i,PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
