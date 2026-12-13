@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="inbox_window_surface">#181A20</color>
+    <style name="InboxWindowBaseTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/inbox_window_surface</item>
+    </style>
+</resources>

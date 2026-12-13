@@ -1,4 +1,30 @@
 plugins { id 'com.android.application' version '8.7.3' }
-android { namespace 'com.respoi.app'; compileSdk 35
- defaultConfig { applicationId 'com.uniuyuni.filletingfish'; minSdk 26; targetSdk 35; versionCode 1; versionName '0.1' }
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file('local.properties')
+if (localPropertiesFile.isFile()) {
+ localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+def signingKeys = ['debug.storeFile', 'debug.storePassword', 'debug.keyAlias', 'debug.keyPassword']
+def debugKeyPath = localProperties.getProperty('debug.storeFile')
+def debugKeyFile = rootProject.file(debugKeyPath?.trim() ? debugKeyPath : '.missing-debug-signing-key')
+tasks.configureEach {
+ if (name == 'validateSigningDebug') {
+  doFirst {
+   if (signingKeys.any { !localProperties.getProperty(it)?.trim() }) {
+    throw new GradleException('Configure debug.storeFile, debug.storePassword, debug.keyAlias, and debug.keyPassword in local.properties to use the existing signing key.')
+   }
+   if (!debugKeyFile.isFile()) {
+    throw new GradleException('The debug signing key configured in local.properties does not exist: ' + debugKeyFile)
+   }
+  }
+ }
+}
+android { namespace 'com.respoi.app'; compileSdk 35; buildToolsVersion '35.0.0'
+ defaultConfig { applicationId 'com.uniuyuni.filletingfish'; minSdk 26; targetSdk 35; versionCode 32; versionName '0.7.0' }
+ signingConfigs { debug {
+  storeFile debugKeyFile
+  storePassword localProperties.getProperty('debug.storePassword') ?: 'missing'
+  keyAlias localProperties.getProperty('debug.keyAlias') ?: 'missing'
+  keyPassword localProperties.getProperty('debug.keyPassword') ?: 'missing'
+ } }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 } }

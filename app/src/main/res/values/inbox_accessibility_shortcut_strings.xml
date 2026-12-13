@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_shortcut_summary">Filleting Fish の通知一覧を開く</string>
+    <string name="inbox_shortcut_description">ユーザー補助ショートカットから Filleting Fish の通知一覧を開きます。</string>
+</resources>

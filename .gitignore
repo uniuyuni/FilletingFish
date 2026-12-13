@@ -3,3 +3,10 @@
 local.properties
 .idea/
 *.iml
+
+.pixi/
+.pixi-cache/
+.gradle-user/
+.android-sdk/
+.build-setup/
+/.signing/
