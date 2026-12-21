@@ -16,6 +16,8 @@ public class MainActivity extends InboxWindowActivity {
   if(connectionLabel!=null)connectionLabel.setText(InboxListener.isConnected()?"接続中":"未接続");
  };
  private boolean animateFlickReflow;
+ private final Set<String> expandedRecords=new HashSet<>();
+ private final Set<String> selectedApps=new HashSet<>();
 
  private boolean animateChanges() {
   return android.animation.ValueAnimator.areAnimatorsEnabled()
@@ -34,6 +36,28 @@ public class MainActivity extends InboxWindowActivity {
       == android.content.res.Configuration.UI_MODE_NIGHT_YES;
  }
 
+ private boolean closeGesture;
+ private float closeX,closeY;
+ private boolean containsPoint(View view,float x,float y){
+  int[] location=new int[2];view.getLocationOnScreen(location);
+  return view.getVisibility()==View.VISIBLE&&x>=location[0]&&x<location[0]+view.getWidth()&&y>=location[1]&&y<location[1]+view.getHeight();
+ }
+ @Override public boolean dispatchTouchEvent(MotionEvent event){
+  int action=event.getActionMasked();
+  if(action==MotionEvent.ACTION_DOWN){
+   closeGesture=!configuring&&scroll!=null&&rows!=null&&!scroll.canScrollVertically(1)&&containsPoint(scroll,event.getRawX(),event.getRawY());
+   if(closeGesture)for(int i=0;i<rows.getChildCount();i++)if(containsPoint(rows.getChildAt(i),event.getRawX(),event.getRawY())){closeGesture=false;break;}
+   closeX=event.getRawX();closeY=event.getRawY();
+  }else if(action==MotionEvent.ACTION_POINTER_DOWN||action==MotionEvent.ACTION_CANCEL)closeGesture=false;
+  else if(action==MotionEvent.ACTION_MOVE&&closeGesture&&scroll.canScrollVertically(1))closeGesture=false;
+  else if(action==MotionEvent.ACTION_UP){
+   float dx=event.getRawX()-closeX,dy=event.getRawY()-closeY;
+   boolean close=closeGesture&&!configuring&&!scroll.canScrollVertically(1)&&dy < -dp(64)&&-dy>1.5f*Math.abs(dx);
+   closeGesture=false;
+   if(close){super.dispatchTouchEvent(event);finish();return true;}
+  }
+  return super.dispatchTouchEvent(event);
+ }
  LinearLayout root,rows; ScrollView scroll; String tab="new",selected; boolean configuring, touching, dirty; int generation;
  final ArrayDeque<String[]> undo=new ArrayDeque<>();
  final Handler handler=new Handler(Looper.getMainLooper());
@@ -49,8 +73,8 @@ public class MainActivity extends InboxWindowActivity {
  final SharedPreferences.OnSharedPreferenceChangeListener observer=(p,k)->{dirty=true;handler.removeCallbacks(refresh);handler.postDelayed(refresh,150);};
  int dp(float n){return Math.round(n*getResources().getDisplayMetrics().density);}
  public void onCreate(Bundle b){super.onCreate(b);selected=getIntent().getStringExtra("id");if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},1);}
- protected void onResume(){super.onResume();sourceOpenResumed=true;InboxListener.connectionObservers.add(connectionChanged);InboxListener.reconnectIfNeeded(this);Store.prefs(this).registerOnSharedPreferenceChangeListener(observer);render();}
- protected void onPause(){sourceOpenResumed=false;InboxListener.connectionObservers.remove(connectionChanged);sourceOpenSerial++;cancelLongPress();touching=false;Store.prefs(this).unregisterOnSharedPreferenceChangeListener(observer);handler.removeCallbacks(refresh);super.onPause();}
+ protected void onResume(){super.onResume();sourceOpenResumed=true;InboxListener.connectionObservers.add(connectionChanged);InboxListener.reconnectIfNeeded(this);Store.prune(this);Store.prefs(this).registerOnSharedPreferenceChangeListener(observer);render();}
+ protected void onPause(){closeGesture=false;sourceOpenResumed=false;InboxListener.connectionObservers.remove(connectionChanged);sourceOpenSerial++;cancelLongPress();touching=false;Store.prefs(this).unregisterOnSharedPreferenceChangeListener(observer);handler.removeCallbacks(refresh);super.onPause();}
  protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);selected=i.getStringExtra("id");if("com.respoi.app.OPEN_SUMMARY".equals(i.getAction())){tab="new";configuring=false;}render();}
  void text(LinearLayout l,String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setPadding(0,dp(4),0,dp(4));l.addView(t);}
  private android.graphics.drawable.GradientDrawable controlSurface(boolean selected) {
@@ -162,6 +186,7 @@ public class MainActivity extends InboxWindowActivity {
  }
  void appInfo(){startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));}
  LinearLayout settingsPage(){
+  closeGesture=false;
   configuring=true;
   setOpaqueWindowBackground(true);
   root.removeAllViews();
@@ -173,6 +198,7 @@ public class MainActivity extends InboxWindowActivity {
   return page;
  }
  void render(){
+ closeGesture=false;
  setOpaqueWindowBackground(false);
  animateFlickReflow=false;departingFlicks=0;dirty=false;configuring=false;touching=false;cancelLongPress();generation++;int pos=scroll==null?0:scroll.getScrollY();root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(8),dp(8),dp(8),dp(8));root.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(dp(8),in.getSystemWindowInsetTop()+dp(8),dp(8),in.getSystemWindowInsetBottom()+dp(8));return in;});setContentView(root);root.requestApplyInsets();
  LinearLayout head=new LinearLayout(this);root.addView(head);head.setGravity(Gravity.CENTER_VERTICAL);head.setBackground(controlSurface(false));head.setPadding(dp(10),0,0,0);TextView countLabel=new TextView(this);
@@ -192,18 +218,21 @@ public class MainActivity extends InboxWindowActivity {
  settingsButton.setBackgroundResource(borderless.resourceId);
  settingsButton.setOnClickListener(v->settings());
  head.addView(settingsButton,new LinearLayout.LayoutParams(dp(48),dp(48)));
- Set<String> records=Store.prefs(this).getAll().keySet();
+ Set<String> records=new HashSet<>(Store.prefs(this).getAll().keySet());
+ records.removeIf(HistoryCleanup::isMarker);
  Set<String> newRecords=new HashSet<>(records);
  if(renderedRecords==null)newRecords.clear();
  else newRecords.removeAll(renderedRecords);
  freshRecords=newRecords;
  renderedRecords=new HashSet<>(records);
- ArrayList<String> ids=new ArrayList<>(records);ids.sort((a,b)->Long.compare(Store.get(this,b).optLong("time"),Store.get(this,a).optLong("time")));
+ Map<String,JSONObject> cached=new HashMap<>();
+ ArrayList<String> ids=new ArrayList<>();
  int count=0;
- for(String id:ids)if("new".equals(Store.get(this,id).optString("state")))count++;
+ for(String id:records){JSONObject j=Store.get(this,id);String state=j.optString("state");if("new".equals(state))count++;if(state.equals(tab)||id.equals(selected)){cached.put(id,j);ids.add(id);}}
+ ids.sort((a,b)->Long.compare(cached.get(b).optLong("time"),cached.get(a).optLong("time")));
  countLabel.setText("未処理 "+count+"件");
  scroll=new ScrollView(this);rows=new LinearLayout(this);rows.setOrientation(LinearLayout.VERTICAL);scroll.addView(rows);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
- for(String id:ids){JSONObject j=Store.get(this,id);if(!j.optString("state").equals(tab)&&!id.equals(selected))continue;addRow(id,j);}
+ for(String id:ids)addRow(id,cached.get(id));
  LinearLayout bottom=new LinearLayout(this);root.addView(bottom);undoButton=control("元に戻す",false);
  undoButton.setPaddingRelative(dp(9),undoButton.getPaddingTop(),dp(9),undoButton.getPaddingBottom());
  undoButton.setEnabled(!undo.isEmpty());
@@ -218,6 +247,7 @@ public class MainActivity extends InboxWindowActivity {
  String tapAction(SharedPreferences config){String action=config.getString("gesture.tap","open");return "detail".equals(action)?"open":action;}
  void addRow(String id,JSONObject j){
  String title=j.optString("title"),body=j.optString("body");
+ String fullBody=j.optString("fullBody",body);
  boolean sourceUnavailable=Store.TAKEOVER_UNAVAILABLE.equals(j.optString("takeover"));
  boolean dark=darkCards();
  LinearLayout t=new LinearLayout(this);
@@ -244,24 +274,30 @@ public class MainActivity extends InboxWindowActivity {
  if(receivedAt>0)metadata.setText(app+" · "+android.text.format.DateUtils.formatDateTime(
      this,receivedAt,android.text.format.DateUtils.FORMAT_SHOW_TIME));
  else metadata.setText(app);
- t.addView(metadata);
+ TextView indicator=new TextView(this);
+ indicator.setTextColor(dark?0xffb6c7d7:0xff46576d);
+ indicator.setText(expandedRecords.contains(id)?"▲":"▼");
+ LinearLayout header=new LinearLayout(this);
+ header.setMinimumHeight(dp(32));
+ header.setGravity(Gravity.CENTER_VERTICAL);
+ header.addView(metadata,new LinearLayout.LayoutParams(0,-2,1));
+ header.addView(indicator);
+ t.addView(header);
 
  TextView heading=new TextView(this);
  heading.setTextSize(15);
  heading.setTextColor(dark?0xfff3f6ff:0xff162233);
  heading.setTypeface(null,android.graphics.Typeface.BOLD);
- heading.setMaxLines(2);
- heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+ if(!expandedRecords.contains(id)){heading.setMaxLines(2);heading.setEllipsize(android.text.TextUtils.TruncateAt.END); }
  heading.setText(title);
  t.addView(heading);
- if(!body.isEmpty()){
+ if(!body.isEmpty()||!fullBody.isEmpty()){
   TextView preview=new TextView(this);
   preview.setTextSize(10);
   preview.setTextColor(dark?0xffd0dbe6:0xff38485a);
   preview.setMinLines(2);
-  preview.setMaxLines(2);
-  preview.setEllipsize(android.text.TextUtils.TruncateAt.END);
-  preview.setText(body);
+  if(!expandedRecords.contains(id)){preview.setMaxLines(2);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);}
+  preview.setText(expandedRecords.contains(id)?fullBody:body);
   t.addView(preview);
  }
  if(sourceUnavailable){
@@ -282,15 +318,26 @@ public class MainActivity extends InboxWindowActivity {
   t.setScaleY(0.78f);
   t.animate().scaleX(1f).scaleY(1f).setDuration(280).start();
  }
+ touchArea.setAccessibilityDelegate(new View.AccessibilityDelegate(){
+  @Override public void onInitializeAccessibilityNodeInfo(View host,android.view.accessibility.AccessibilityNodeInfo info){
+   super.onInitializeAccessibilityNodeInfo(host,info);
+   info.addAction(new android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction(R.id.action_toggle_body,expandedRecords.contains(id)?"本文を閉じる":"本文を展開"));
+  }
+  @Override public boolean performAccessibilityAction(View host,int action,Bundle args){
+   if(action==R.id.action_toggle_body){toggleExpanded(id,true);return true;}
+   return super.performAccessibilityAction(host,action,args);
+  }
+ });
+ touchArea.setContentDescription(app+"、"+title+"。本文"+(expandedRecords.contains(id)?"展開中":"折りたたみ中"));
  touchArea.setOnClickListener(v->tapCard(id,tapAction(Store.rules(this))));touchArea.setOnLongClickListener(v->{perform(id,Store.rules(this).getString("gesture.long","saved"));return true;});
  touchArea.setOnTouchListener(new View.OnTouchListener(){
-  float x,y; boolean vertical,horizontal,moved,canceled,longFired;
+  float x,y; boolean vertical,horizontal,moved,canceled,longFired,headerTap;
   String left,right,tap,longAction;
   final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
   public boolean onTouch(View v,MotionEvent e){
    switch(e.getActionMasked()){
     case MotionEvent.ACTION_DOWN:
-     cancelLongPress();x=e.getRawX();y=e.getRawY();vertical=horizontal=moved=canceled=longFired=false;touching=true;
+     cancelLongPress();x=e.getRawX();y=e.getRawY();headerTap=e.getY()>=header.getTop()&&e.getY()<header.getBottom();vertical=horizontal=moved=canceled=longFired=false;touching=true;
      SharedPreferences config=Store.rules(MainActivity.this);
      left=config.getString("gesture.left","hidden");right=config.getString("gesture.right","hidden");
      tap=tapAction(config);longAction=config.getString("gesture.long","saved");
@@ -319,8 +366,8 @@ public class MainActivity extends InboxWindowActivity {
     case MotionEvent.ACTION_UP:
      cancelLongPress();float d=e.getRawX()-x;v.setTranslationX(0);if(v.getParent()!=null)v.getParent().requestDisallowInterceptTouchEvent(false);touching=false;
      if(!canceled&&!vertical&&!longFired){
-      if(horizontal&&Math.abs(d)>Math.max(dp(40),v.getWidth()*.25f))perform(id,d<0?left:right,d);
-      else if(!moved)tapCard(id,tap);
+      if(horizontal&&Math.abs(d)>Math.max(dp(40),v.getWidth()*.15f))perform(id,d<0?left:right,d);
+      else if(!moved){if(headerTap)toggleExpanded(id,false);else tapCard(id,tap);}
      }
      handler.post(refresh);return true;
    }
@@ -335,6 +382,11 @@ public class MainActivity extends InboxWindowActivity {
  detail.setPadding(dp(12),dp(8),dp(12),dp(8));
  rows.addView(detail,controlLayout(-1,0));
  LinearLayout actions=new LinearLayout(this);rows.addView(actions);button(actions,"保存",()->decide(id,"saved"));button(actions,"ポイ",()->decide(id,"hidden"));button(actions,"あとで",()->decide(id,"later"));button(actions,"復元",()->decide(id,"new"));}
+ }
+ private void toggleExpanded(String id,boolean accessibility){
+  if(!expandedRecords.add(id))expandedRecords.remove(id);
+  render();
+  if(accessibility){View row=rows.findViewWithTag(id);if(row!=null)row.post(()->row.performAccessibilityAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS,null));}
  }
  private void tapCard(String id,String action){
   JSONObject record=Store.get(this,id);
@@ -362,12 +414,23 @@ public class MainActivity extends InboxWindowActivity {
   if(!InboxListener.openSourceApp(this,id))Toast.makeText(this,"元アプリを開けませんでした",Toast.LENGTH_SHORT).show();
  }
 
+ void addUndo(String id,String before,String after,long revision){undo.addLast(new String[]{id,before,after,Long.toString(revision),Long.toString(revision)});while(undo.size()>50)Store.release(undo.removeFirst()[0]);}
+ protected void onDestroy(){while(!undo.isEmpty())Store.release(undo.removeFirst()[0]);super.onDestroy();}
  void perform(String id,String action){perform(id,action,0f);}
  void perform(String id,String action,float flickOffset){
   if("open".equals(action)){
    int requestSerial=++sourceOpenSerial;
+   long originalRevision=Store.openRevision(this,id);
    InboxListener.openSource(this,id,()->sourceOpenResumed&&sourceOpenSerial==requestSerial,result->{
-    if(result==InboxListener.OpenResult.OPENED)return;
+    if(result==InboxListener.OpenResult.OPENED){
+     Store.protect(id);
+     Store.OpenTransition transition; long undoRevision;
+     synchronized(Store.class){transition=Store.completeOpen(this,id,originalRevision);undoRevision=Store.get(this,id).optLong("revision",0);}
+     if(transition!=Store.OpenTransition.CHANGED)Store.release(id);
+     if(transition==Store.OpenTransition.CHANGED){if(id.equals(selected))selected=null;addUndo(id,"new","hidden",undoRevision);render();}
+     else if(transition==Store.OpenTransition.SAVE_FAILED)Toast.makeText(this,"開き先の送信は受理されましたが、履歴への保存に失敗しました。状態を確認してください",Toast.LENGTH_LONG).show();
+     return;
+    }
     JSONObject record=Store.get(this,id);
     if(Store.TAKEOVER_UNAVAILABLE.equals(record.optString("takeover"))){
      showUnavailableBody(id,record);
@@ -452,13 +515,14 @@ public class MainActivity extends InboxWindowActivity {
  void decide(String id,String state,float flickOffset){
   String before=Store.get(this,id).optString("state");
   if(before.isEmpty()||before.equals(state))return;
-  new Decision().onReceive(this,new Intent().putExtra("id",id).putExtra("state",state));
-  boolean changed=state.equals(Store.get(this,id).optString("state"));
+  Store.protect(id);
+  boolean changed; long undoRevision;
+  synchronized(Store.class){new Decision().onReceive(this,new Intent().putExtra("id",id).putExtra("state",state)); JSONObject after=Store.get(this,id); changed=state.equals(after.optString("state")); undoRevision=after.optLong("revision",0);}
   android.graphics.drawable.BitmapDrawable snapshot=changed&&!state.equals(tab)?snapshotRow(id):null;
   if(changed){
-   undo.addLast(new String[]{id,before,state});
-   while(undo.size()>50)undo.removeFirst();
+   addUndo(id,before,state,undoRevision);
   }
+  if(!changed){Store.release(id);Toast.makeText(this,"状態の保存に失敗しました。もう一度お試しください",Toast.LENGTH_LONG).show();}
   selected=null;
   if(snapshot!=null&&flickOffset!=0f){
    View row=rows.findViewWithTag(id);
@@ -483,7 +547,13 @@ public class MainActivity extends InboxWindowActivity {
   animateDismissal(snapshot,flickOffset,null);
   if(changed)fade(undoButton,0.62f,120);
  }
- void restore(){while(!undo.isEmpty()){String[] a=undo.removeLast();if(a[2].equals(Store.get(this,a[0]).optString("state"))){new Decision().onReceive(this,new Intent().putExtra("id",a[0]).putExtra("state",a[1]));break;}}render();}
+ void restore(){while(!undo.isEmpty()){String[] a=undo.peekLast();Store.OpenTransition result;long revision;
+  synchronized(Store.class){result=Store.restore(this,a[0],a[2],Long.parseLong(a[3]),a[1]);revision=Store.get(this,a[0]).optLong("revision",0);}
+  if(result==Store.OpenTransition.SAVE_FAILED){Toast.makeText(this,"元に戻す操作の保存に失敗しました",Toast.LENGTH_LONG).show();break;}
+  undo.removeLast();Store.release(a[0]);
+  if(result==Store.OpenTransition.UNCHANGED){Toast.makeText(this,"通知の状態が変わったため、元に戻せませんでした",Toast.LENGTH_LONG).show();break;}
+  if(result==Store.OpenTransition.CHANGED){Iterator<String[]> it=undo.descendingIterator();while(it.hasNext()){String[] previous=it.next();if(previous[0].equals(a[0])){if(previous[2].equals(a[1])&&Long.parseLong(previous[3])+1==Long.parseLong(a[4]))previous[3]=Long.toString(revision);break;}}break;}
+ }render();}
  private int flickSpeedIndex(String key) {
   int index=Store.rules(this).getInt(key,0);
   return index>=0&&index<FLICK_SPEED_LABELS.length?index:0;
@@ -560,8 +630,26 @@ public class MainActivity extends InboxWindowActivity {
  }
 
  String settingsQuery="";
+ void batchMode(String[] modes,String[] labels,ScrollView settingsScroll){
+  if(selectedApps.isEmpty())return;
+  String[] apps=selectedApps.toArray(new String[0]);
+  new InboxDialogBuilder().setTitle(apps.length+"アプリに一括適用").setMessage("チャンネル別の明示設定は保持されます。変更は新着通知に適用されます。").setNegativeButton("キャンセル",null).setPositiveButton("続ける",(d,w)->new InboxDialogBuilder().setTitle("通知の扱い").setItems(labels,(d2,index)->{
+   Runnable save=()->{if(Store.setAppModes(this,Arrays.asList(apps),modes[index])){selectedApps.clear();settings(settingsScroll.getScrollY());}else Toast.makeText(this,"設定の保存に失敗しました。設定を確認してください",Toast.LENGTH_LONG).show();};
+   if(Store.MODE_TEMPORARY.equals(modes[index])||Store.MODE_DURABLE.equals(modes[index]))new InboxDialogBuilder().setTitle("引き取りの確認").setMessage("対象の新着通知を標準通知欄から消します。Filleting Fish の終了などで元の画面を開けなくなることがあります。").setNegativeButton("キャンセル",null).setPositiveButton("設定する",(d3,w3)->save.run()).show();else save.run();
+  }).show()).show();
+ }
  void settings(){settings(0);}
  void settings(int position){LinearLayout page=settingsPage();ScrollView settingsScroll=(ScrollView)page.getParent();text(page,"Filleting Fish  " + appVersion(),12);button(page,"戻る",()->render());button(page,"ジェスチャー設定",()->gestureSettings());button(page,"通知診断",()->notificationDiagnostics());
+ int retentionDays=Store.retentionDays(this);
+ button(page,"履歴の保存期間: "+(retentionDays<0?"設定を確認してください":retentionDays==0?"オフ":retentionDays+"日"),()->{
+  String[] labels={"オフ","1日","3日","7日","30日"};
+  int[] days={0,1,3,7,30};
+  new InboxDialogBuilder().setTitle("履歴の保存期間").setItems(labels,(dialog,index)->{
+   if(Store.setRetentionDays(this,days[index])){Store.prune(this);settings(settingsScroll.getScrollY());}
+   else Toast.makeText(this,"保存期間の設定に失敗しました",Toast.LENGTH_LONG).show();
+  }).setNegativeButton("キャンセル",null).show();
+ });
+ text(page,"変更はこれから履歴に移す項目に適用されます。オフ中は期限切れの項目も削除されず、オフ中に履歴へ移した項目には期限が付きません。再びオンにすると、以前に期限が付いた項目は期限後に削除対象になります。自動削除は元に戻せず、実行が遅れる場合があります。",14);
  SummaryNotification.ensureChannel(this);
  text(page,"集約通知: "+(SummaryNotification.available(this)?"送信可能":"送信できません。通知送信と集約チャンネルを確認してください。"),14);
  button(page,"アプリの通知設定を開く",()->startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
@@ -610,10 +698,12 @@ public class MainActivity extends InboxWindowActivity {
  for(android.content.pm.ResolveInfo info:getPackageManager().queryIntentActivities(launch,0))if(info.activityInfo!=null&&!getPackageName().equals(info.activityInfo.packageName))keys.add(info.activityInfo.packageName);
  for(String k:Store.rules(this).getAll().keySet())if(k.startsWith("seen:")){String key=k.substring(5),pkg=key.split("\\|",2)[0];if(!pkg.equals(getPackageName())){keys.add(key);keys.add(pkg);}}
  EditText search=new EditText(this);search.setSingleLine(true);search.setHint("アプリ名・パッケージ名で検索");search.setText(settingsQuery);search.setBackground(controlSurface(false));search.setMinHeight(dp(48));search.setPadding(dp(12),dp(4),dp(12),dp(4));page.addView(search,controlLayout(-1,0));
+ Button batch=control("選択したアプリに適用（"+selectedApps.size()+"件）",false);page.addView(batch,controlLayout(-1,0));batch.setOnClickListener(v->batchMode(modes,labels,settingsScroll));
  LinearLayout results=new LinearLayout(this);results.setOrientation(LinearLayout.VERTICAL);page.addView(results);
  Runnable updateResults=()->{results.removeAllViews();String query=search.getText().toString().trim().toLowerCase(Locale.ROOT);int count=0;
  for(String key:keys){String[] parts=key.split("\\|",2);String pkg=parts[0];boolean channel=parts.length==2;String name=appName(pkg);
   if(!name.toLowerCase(Locale.ROOT).contains(query)&&!pkg.toLowerCase(Locale.ROOT).contains(query))continue;count++;
+  if(!channel){CheckBox choice=new CheckBox(this);choice.setText("選択: "+name);choice.setChecked(selectedApps.contains(pkg));choice.setOnCheckedChangeListener((v,checked)->{if(checked)selectedApps.add(pkg);else selectedApps.remove(pkg);batch.setText("選択したアプリに適用（"+selectedApps.size()+"件）");});results.addView(choice);}
   appListLabel(results,pkg,name+(channel?" · チャンネル: "+parts[1]:" · アプリ全体")+"\n"+pkg);
   String mode=channel?Store.mode(this,pkg,parts[1]):Store.rules(this).getString(key,"original");
   int index=Arrays.asList(modes).indexOf(mode);

@@ -1,5 +1,33 @@
 # 作業状況
 
+- 0.9.0 を実機 NX721J に `100.116.210.0:42141` から `adb install -r` で上書きし Success、端末で versionCode 40 / versionName 0.9.0 を確認。アプリ起動後、HistoryCleanup の６時間周期・永続ジョブ登録と正常終了を確認し、直近ログに History/Store の警告・エラーなし。実機の設定表示や期限経過後の削除動作は未確認。ネットワーク ADB のポートは変更される。次は利用者が設定画面で保存期間３日を確認し、通常使用時の動作を観察する。
+- Filleting Fish 0.9.0（code 40）。承認済み[設計](docs/history-retention-design.md)に従い、履歴の自動削除を初期値３日で有効化。設定はオフ・１日・３日・７日・30日。旧履歴は移行開始から最低３日保持し、変更した期間は新たに履歴入りする項目に適用。オフ中の新規履歴は無期限。未処理・保存・あとで、判断不能な履歴、通知リスナー切断中や標準通知が有効なもの、Undo 対象は保護。経過時間を使用し、再起動をまたぐ未観測時間は加算しないため、削除は遅れることがある。期限後はバックグラウンドで確認し、削除済み ID の印を残して再出現を防止。連続 Undo と、対象が別操作で変更された場合の取り違えも修正。
+- 変更: HistoryCleanup.java、Store.java、InboxListener.java、Decision.java、MainActivity.java、SummaryNotification.java、AndroidManifest.xml、StoreInstrumentation.java、app/build.gradle、設計書、STATUS。EGM/Ponytail の専用コマンドは利用不可、設計照合と独立レビューを実施し、時計取得競合・Undo 分岐・無効 Undo の巻き戻しを修正。履歴の走査はバックグラウンドだが、SharedPreferences の一括保存中は Store ロックを保持するため、大量履歴で操作が一時的に遅れる可能性は未測定。
+- Wrapper test-full 相当（test、lint、両 APK ビルド）成功、13秒、87タスク中51 up-to-date、キャッシュ復元なし、単体 NO-SOURCE。分離エミュレーターで合成データによる保持テスト９件成功（0.7秒）、連続・分岐・無効 Undo の UI テスト１件成功（1.8秒）。版更新後ビルド成功（６秒）。APK `app/build/apk-share/FilletingFish-0.9.0.apk` SHA-256 `5f3bcea2e869c81a32781c7622feb07dd93d603241cd8fdf4d82aa5d4cb37d80`、0.8.3 と署名一致、アプリ ID 不変。既存履歴はテストに使っていない。
+
+- 0.8.3 以前の履歴は件数・日数による自動削除が停止していた。アプリのデータ消去・アンインストールでは失われる。容量と性能の実用上の限界は未測定。
+
+- フリック退場・後続カードの上昇が使用中から遅くなったと報告。左右4.0×、未処理0件・履歴は非常に多く、再起動でも改善しない。退場開始前に同期保存・まとめ通知の集計、退場後に履歴を含む全件の繰り返し解析・並べ替えを伴う一覧再構築があり、件数増加の影響が有力な仮説。実機で原因・処理時間は未測定。退場の設定時間は変更していない。
+- Filleting Fish 0.8.3（code 39）。一覧構築で各レコードの解析を一度にし、表示対象だけを安定ソート。まとめ通知が非表示のときは不要な全件集計を省く。表示中の通知が処理途中で消された場合の再投稿を抑えるため直前にも表示状態を確認する（確認と投稿の間は原子的ではない）。履歴・既存データの削除なし。変更: MainActivity.java、SummaryNotification.java、StoreInstrumentation.java、app/build.gradle、STATUS。独立レビューで通知の再表示競合を修正。
+- Wrapper test-full 相当＋ビルド成功（15秒、69タスク中51 up-to-date、キャッシュ復元なし、単体 NO-SOURCE、test-fast 個別未実施）。既存の保存テストを再実行せず、分離エミュレーターの renderOnly テスト成功（24.5秒、履歴400件・未処理件数・並び順・選択・不正レコード・通知非表示のとき集計省略を検証）。APK `app/build/apk-share/FilletingFish-0.8.3.apk` SHA-256 `828909ca28021b965af925d1b1a69e604cba2cf1b57165859eca8cd4d48393da`、既存署名と一致。端末は `100.116.210.0:33225` で接続され、ADB 上書きは `Success`。直後に端末が offline となり、インストール後の版情報・アニメーション倍率・履歴件数は取得できなかった。ネットワーク ADB のポートは変わる。次は利用者に 0.8.3 の操作感を確認してもらい、接続回復後に実機の版・アニメーション倍率と退場前後の処理時間を測る。通知本文は収集していない。
+
+- Filleting Fish 0.8.2（code 38）。承認済み[設計](docs/notification-ui-design.md)に従い、通知一覧の空白から上方向へ64dpを超えてフリックし指を離すと画面を閉じる。カード・ボタン・設定画面は対象外、さらに下へスクロールできる場合はスクロールを優先。途中の再描画、画面切替、キャンセル、複数指操作では閉じない。変更: MainActivity.java、StoreInstrumentation.java、app/build.gradle、設計書、STATUS。独立レビューで再描画とスクロール中の誤作動を修正。EGM/Ponytail コマンドは利用不可、設計と実装の手動照合・レビューを実施。
+- Wrapper test-full 相当＋検証 APK ビルド成功（53秒、69タスク中51 up-to-date、キャッシュ復元なし、単体 NO-SOURCE）。分離エミュレーターのスワイプ専用テスト成功（19.5秒、既存の変更なし7件は再実行せず）。空白からの成立、短距離・横・下・キャンセル、カード上、スクロール可能な空白、設定画面を確認。初回は通知権限ダイアログのため中断し、エミュレーターのみ許可・テスト用30件を隔離して再実行。版更新後の APK ビルド成功（14秒）、`app/build/apk-share/FilletingFish-0.8.2.apk` SHA-256 `bfd832cd40774eb46100e6dad8320fc8d44ef6f92d23af613e7ab40eb949ee0b`、既存署名一致。ADB で上書きし実機の versionCode 38 / 0.8.2 を確認。実機での操作感・ダイアログ表示中の操作は未検証。次は端末で空白上フリックと誤操作の有無を確認する。
+
+- Filleting Fish 0.8.1（code 37）。承認済み[設計](docs/inbox-bulk-summary-design.md)を実装。元通知の開き先送信が受理された未処理項目を履歴へ移し、途中に別操作で状態が変わった場合は上書きしない。カード上部で取得済みの件名・本文を開閉、アプリ単位のチェック選択による通知モード一括変更はチャンネル別設定を保持。まとめ通知の展開時にアプリ別件数を２列で表示し、残りの種類数を示す。通知欄のサイズや文字拡大によって表示が制限される。旧データに保存されなかった本文は復元できない。
+- 保存失敗時の値復元と開き先保持を追加し、状態・例外処理の独立レビュー指摘を反映。Wrapper test-full 相当＋ビルドと検証 APK 作成が成功（最終27秒、69タスク中51 up-to-date、キャッシュ復元なし、単体 NO-SOURCE、test-fast 個別未実施）。分離エミュレーターで状態変更・ABA・チャンネル例外・保存失敗／復元など7テスト成功（実行7.2秒、キャッシュなし）。エミュレーターは読み取り専用・ソフトウェア描画で利用後停止。版番号変更後の 0.8.1 ビルド成功（19秒）。APK `app/build/apk-share/FilletingFish-0.8.1.apk` SHA-256 `c6843229871a9262b9530c1811e0ed6196317ed31c02069a31bae8a7761b0542`、既存署名と一致。ADB で実機へ上書きし code 37 / 0.8.1 を確認。新 UI の実機操作、TalkBack、画面幅・文字サイズごとの通知表示は未検証。次は実機でカード開閉、元アプリ起動と履歴移動、一括設定、まとめ通知の表示を確認する。EGM/Ponytail コマンドは利用不可、設計との差分を手動照合し独立レビューを実施。
+
+- Filleting Fish 0.7.3（code 35）。承認済みの[設計](docs/notification-ui-design.md)どおり、左右フリックの成立距離を `max(40dp, カード幅の25%)` から `max(40dp, カード幅の15%)` に短縮。方向判定・タップ・長押し・退場速度は変更なし。変更: MainActivity.java、app/build.gradle、設計書、STATUS。独立レビューで修正必須指摘なし。EGM/Ponytail の専用コマンドは使えず、承認設計との手動照合を実施。
+- Wrapper test-full 相当成功（11秒、28タスク中17 up-to-date、キャッシュ復元なし、単体 NO-SOURCE、test-fast 個別未実施）。版更新後ビルド成功（7秒）。APK `app/build/apk-share/FilletingFish-0.7.3.apk` SHA-256 `8b1bf958c430c30ac42e76408a2a78d8283cd09674202376bffc20df65bc6d9b`、既存署名一致。ADB 一時未承認後にユーザーが許可し、端末へ上書き成功、versionCode 35 / 0.7.3 を確認。次は実機で左右の操作感とタップ・縦スクロール時の誤認を確認。
+
+- 実機 ADB メモ: NX721J は `100.116.210.0:5555` で接続できた。`adb -s 100.116.210.0:5555 install -r <APKのパス>` で上書き成功。接続先は変わる場合がある。ユーザーは以後の利用のため記録を希望。
+- Filleting Fish 0.7.2（code 34）。ホームから再度開いた時に、半透明の MainActivity が二重に作られ、前面のぼかしの背後に前回の同じ画面が表示される現象を実機の Activity / Window 情報で再現。履歴画像を取得しているわけではなく Android のウィンドウ背後ぼかし。Manifest に `singleTop` を設定し最上位の既存画面を再利用するよう修正。0.7.2 を ADB で上書き後、同じ操作では Activity が1つでホームが背後にあることを確認。別タスクや最上位でない状態の重複までは保証しない。見た目はユーザー確認待ち。
+- 変更: Manifest、app/build.gradle、STATUS。独立レビューで修正必須指摘なし。Wrapper test-full 相当成功（11秒、28タスク中16 up-to-date、キャッシュ復元なし、単体 NO-SOURCE、test-fast 個別未実施）、版更新後ビルド成功（6秒）。`app/build/apk-share/FilletingFish-0.7.2.apk` SHA-256 `136bf43451d4ee5628f462f2872103e94e845c22094c6f3ff10066f0c5bb24cb`、旧版と署名一致。端末上の versionCode 34 / 0.7.2 を確認。次はホーム・通知・タイルからの起動と背景の見え方をユーザーが実機確認する。
+
+- 隠しファイルを含む整理で、共通 SDK と Wrapper に移行済みで未参照の旧準備フォルダー `.build-setup`（272 MB）をゴミ箱へ移動。署名鍵、ローカル設定、Gradle の稼働用キャッシュと過去の APK は保持。アプリ・ビルド設定は変更なし、テスト未実施。
+- Filleting Fish 0.7.1（code 33）。承認された「鯖の水揚げ」の[アプリアイコン](docs/app-icon-design.md)を Manifest と各密度の mipmap に適用。元イラストは `docs/assets/mackerel-landing-icon-proposal.png`。通知・クイック設定のアイコンは変更なし。小サイズのプレビューと独立レビューで重大な問題なし。EGM・Ponytail コマンドは利用不可、設計との手動照合とレビューを実施。ランチャーの形状・見え方は実機未検証。
+- Wrapper test-full 相当成功（15秒、28タスク中8 up-to-date、キャッシュ復元なし、単体 NO-SOURCE、test-fast 個別未実施）、その後版更新して APK ビルド成功（8秒）。`app/build/apk-share/FilletingFish-0.7.1.apk` の ID・版と、0.7.0 と同じ署名を確認。SHA-256 `2d7e836396f63815eb9604a1824f7011c64d7ade9c0cb655908553465ee80a99`。変更: Manifest、mipmap、app/build.gradle、設計書・原画、STATUS。次は実機でアイコンと集約通知を確認。
+
 - 0.7.0 までのアプリ・設計・Wrapper 環境の変更を Git にまとめる。署名鍵と `local.properties` は Git 管理外。検証は直前の Wrapper test-full 相当と APK 署名一致を利用。実機での集約通知確認が次の作業。
 
 - 共通の Homebrew JDK 17、`~/Library/Android/sdk`（Platform 35、Build Tools 35.0.0）、`~/.gradle` と Gradle Wrapper 8.9 を使用。プロジェクト固有の `.pixi`（453 MB）、`pixi.toml`、`pixi.lock` をゴミ箱へ移動し、共通の pixi は変更していない。以前の `.gradle-user` と `.pixi-cache` もゴミ箱へ移動済み。`.build-setup` とプロジェクトの `.gradle` は保持。README を更新。

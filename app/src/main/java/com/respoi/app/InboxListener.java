@@ -18,6 +18,34 @@ public class InboxListener extends NotificationListenerService {
   }
  }
  private static volatile InboxListener connectedListener;
+ static final java.util.concurrent.atomic.AtomicLong sourceEpoch=new java.util.concurrent.atomic.AtomicLong();
+
+ static java.util.Set<String> activeKeys(){
+  InboxListener listener=connectedListener;
+  if(listener==null)return null;
+  try{
+   ComponentName component=new ComponentName(listener,InboxListener.class);
+   if(Build.VERSION.SDK_INT>=27){
+    if(!listener.getSystemService(NotificationManager.class)
+        .isNotificationListenerAccessGranted(component))return null;
+   }else{
+    String enabled=android.provider.Settings.Secure.getString(
+        listener.getContentResolver(),"enabled_notification_listeners");
+    if(enabled==null||java.util.Arrays.stream(enabled.split(":"))
+        .noneMatch(item->component.equals(ComponentName.unflattenFromString(item))))return null;
+   }
+   StatusBarNotification[] active=listener.getActiveNotifications();
+   StatusBarNotification[] snoozed=listener.getSnoozedNotifications();
+   if(active==null||snoozed==null||connectedListener!=listener)return null;
+   java.util.Set<String> keys=new java.util.HashSet<>();
+   for(StatusBarNotification source:active)keys.add(source.getKey());
+   for(StatusBarNotification source:snoozed)keys.add(source.getKey());
+   return keys;
+  }catch(RuntimeException unavailable){
+   android.util.Log.w("History","Notification snapshot unavailable");
+   return null;
+  }
+ }
  // Service and Activity lifecycle callbacks access these observers on the main thread.
  static final java.util.Set<Runnable> connectionObservers = new java.util.HashSet<>();
 
@@ -89,7 +117,9 @@ public class InboxListener extends NotificationListenerService {
  public void onListenerConnected(){
   super.onListenerConnected();
   connectedListener=this;
+  sourceEpoch.incrementAndGet();
   reportConnectionChange();
+  Store.prune(this);
   StatusBarNotification[] active=getActiveNotifications();
   if(active!=null){
    java.util.Map<String, Long> currentTimes = new java.util.HashMap<>();
@@ -112,6 +142,7 @@ public class InboxListener extends NotificationListenerService {
   super.onListenerDisconnected();
   if (connectedListener != this) return;
   connectedListener = null;
+  sourceEpoch.incrementAndGet();
   reportConnectionChange();
   Context application = getApplicationContext();
   // Allow any preceding rebind request to finish before retrying.
@@ -167,6 +198,7 @@ public class InboxListener extends NotificationListenerService {
  @Override public void onDestroy() {
   if (connectedListener == this) {
    connectedListener = null;
+  sourceEpoch.incrementAndGet();
    reportConnectionChange();
   }
   super.onDestroy();
@@ -243,6 +275,7 @@ public class InboxListener extends NotificationListenerService {
  }
 
  @Override public void onNotificationPosted(StatusBarNotification s){
+  sourceEpoch.incrementAndGet();
   recordNotification(s,true);
  }
 
@@ -254,7 +287,7 @@ public class InboxListener extends NotificationListenerService {
  boolean takeover=Store.MODE_TEMPORARY.equals(mode)||Store.MODE_DURABLE.equals(mode);
  boolean eligible=takeover&&canTakeOver(s);
  String title=notificationTitle(s),body=notificationBody(n);
- String fullBody=eligible?NotificationBody.fullText(n,body):null;
+ String fullBody=NotificationBody.fullText(n,body);
  String unchangedId=unchangedActiveRecord(s,title,body,fullBody);
  invalidateReusedSource(n.contentIntent,unchangedId);
  if((n.flags&Notification.FLAG_GROUP_SUMMARY)!=0)return;
@@ -267,10 +300,13 @@ public class InboxListener extends NotificationListenerService {
   return;
  }
  String id=recordId(s,title,body);
- Store.prune(this);
- boolean added=Store.add(this,id,title,body,pkg,ch,fullBody==null?body:fullBody);
+ boolean added=Store.add(this,id,title,body,pkg,ch,fullBody);
  if(!added&&!Store.prefs(this).contains(id))return;
- if(!added&&takeover)Store.updateFullBody(this,id,fullBody);
+ if(!added&&!Store.updateFullBody(this,id,fullBody)){
+  android.util.Log.e("InboxListener","Failed to persist full notification body");
+  rememberSource(s.getKey(),s.getPostTime(),id,n.contentIntent);
+  return;
+ }
  rememberSource(s.getKey(),s.getPostTime(),id,n.contentIntent);
  if(fresh&&added)SummaryNotification.update(this,true);
  if(fresh&&added&&takeover)takeOverStandardNotification(s,id,title,body,fullBody,mode);
@@ -459,7 +495,12 @@ public class InboxListener extends NotificationListenerService {
       return;
      }
     }
+    Store.protect(id);
     try {
+     if (!Store.get(activity,id).has("state")) {
+      callback.onResult(OpenResult.NO_MATCH);
+      return;
+     }
      if (Build.VERSION.SDK_INT >= 34) {
       ActivityOptions options = ActivityOptions.makeBasic();
       options.setPendingIntentBackgroundActivityStartMode(
@@ -468,13 +509,18 @@ public class InboxListener extends NotificationListenerService {
      } else {
       target.send();
      }
-     callback.onResult(OpenResult.OPENED);
     } catch (PendingIntent.CanceledException e) {
      markOpenFailed(activity,id);
      callback.onResult(OpenResult.EXPIRED);
+     return;
     } catch (RuntimeException e) {
+     android.util.Log.e("InboxListener","Failed to send notification opening intent",e);
      callback.onResult(OpenResult.FAILED);
+     return;
+    } finally {
+     Store.release(id);
     }
+    callback.onResult(OpenResult.OPENED);
    });
   });
  }

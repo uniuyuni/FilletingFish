@@ -20,7 +20,7 @@ tasks.configureEach {
  }
 }
 android { namespace 'com.respoi.app'; compileSdk 35; buildToolsVersion '35.0.0'
- defaultConfig { applicationId 'com.uniuyuni.filletingfish'; minSdk 26; targetSdk 35; versionCode 32; versionName '0.7.0' }
+ defaultConfig { applicationId 'com.uniuyuni.filletingfish'; minSdk 26; targetSdk 35; versionCode 40; versionName '0.9.0'; testInstrumentationRunner 'com.respoi.app.StoreInstrumentation' }
  signingConfigs { debug {
   storeFile debugKeyFile
   storePassword localProperties.getProperty('debug.storePassword') ?: 'missing'
